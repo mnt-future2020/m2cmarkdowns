@@ -70,20 +70,26 @@ const sendEnquiryOtp = async (req, res) => {
             },
         });
 
-        const result = await sendTemplatedEmail({
+        // Respond immediately — never block the HTTP request on SMTP. A slow or
+        // blocked mail host (e.g. DigitalOcean blocks outbound 25/465/587) was
+        // hanging the request until the gateway returned 504 Gateway Timeout.
+        // The code is already stored, so verification works once the mail lands;
+        // the send runs in the background and the applicant can hit "Resend".
+        res.json({ success: true, message: `A verification code has been sent to ${email}.` });
+
+        // Fire-and-forget: the response is already sent, so failures are logged,
+        // not surfaced. Fix delivery via the SMTP_* env (a reachable host/port).
+        sendTemplatedEmail({
             key: 'vendor_enquiry_otp',
             to: email,
             data: { name: name || 'there', otp: code },
+        }).then((result) => {
+            if (!result.sent) {
+                console.error(`[enquiryOtp] email NOT sent to ${email}:`, result.reason || result.error?.message || 'unknown');
+            }
+        }).catch((err) => {
+            console.error(`[enquiryOtp] email send threw for ${email}:`, err?.message || err);
         });
-
-        if (!result.sent) {
-            // Email pipeline is down / misconfigured — don't leave a code the
-            // applicant can never receive.
-            await prisma.emailOtp.deleteMany({ where: { email, purpose } });
-            return res.status(502).json({ success: false, message: 'Could not send the verification email. Please try again shortly.' });
-        }
-
-        res.json({ success: true, message: `A verification code has been sent to ${email}.` });
     } catch (error) {
         console.error('Error sending enquiry OTP:', error);
         res.status(500).json({ success: false, message: 'Failed to send verification code' });
