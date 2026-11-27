@@ -40,6 +40,14 @@ const createTransporter = () => {
     maxConnections: 3,
     maxMessages: 100,
     tls: { rejectUnauthorized: false },
+    // Fail fast instead of hanging. Without these, a blocked/slow SMTP port
+    // (e.g. DigitalOcean blocks outbound 25/465/587 by default) makes sendMail
+    // hang until the gateway returns a 504. With them, the send rejects in
+    // ~10s, the caller gets { sent: false }, and the API responds with a clean
+    // 502 the UI already handles — no gateway timeout.
+    connectionTimeout: 10000, // TCP connect
+    greetingTimeout: 10000,   // wait for SMTP server greeting
+    socketTimeout: 15000,     // inactivity on an open connection
   });
   return _transporter;
 };
