@@ -4,6 +4,7 @@ const { authenticateToken, requireRole, requirePermission } = require('../middle
 const {
     sendEnquiryOtp,
     verifyEnquiryOtp,
+    smtpDebug,
     submitEnquiry,
     getAllEnquiries,
     getEnquiryById,
@@ -15,6 +16,10 @@ const {
 // Public: email verification for the vendor-enquiry form (no auth required)
 router.post('/otp/send', sendEnquiryOtp);
 router.post('/otp/verify', verifyEnquiryOtp);
+
+// TEMPORARY: SMTP diagnostic (404 unless SMTP_DEBUG_KEY is set + matches ?key=).
+// Remove once email delivery is confirmed working.
+router.get('/otp/smtp-debug', smtpDebug);
 
 // Public: Submit a vendor enquiry (from contact page - no auth required)
 router.post('/submit', submitEnquiry);

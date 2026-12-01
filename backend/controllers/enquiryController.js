@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const nodemailer = require('nodemailer');
 const { prisma } = require('../config/database');
 const { sendTemplatedEmail } = require('../utils/emailTemplateRenderer');
 
@@ -416,9 +417,72 @@ const deleteEnquiry = async (req, res) => {
     }
 };
 
+// ── TEMPORARY SMTP diagnostic ───────────────────────────────────────────────
+// Safe to ship: disabled unless SMTP_DEBUG_KEY is set, requires ?key=<it>, and
+// NEVER returns the password (only whether it's set + its length). It shows the
+// SMTP config the backend is actually running (so you can confirm a redeploy
+// picked up new env), then does a raw connect/auth test and an optional test
+// send — bypassing the DB template — so a blocked/mis-authed mailer is diagnosed
+// straight from the browser. Remove this (and the route) once email works.
+const smtpDebug = async (req, res) => {
+    if (!process.env.SMTP_DEBUG_KEY || req.query.key !== process.env.SMTP_DEBUG_KEY) {
+        return res.status(404).json({ error: 'Not found' });
+    }
+
+    const config = {
+        host: process.env.SMTP_HOST || '(unset)',
+        port: process.env.SMTP_PORT || '(unset)',
+        secure: process.env.SMTP_SECURE || '(unset)',
+        user: process.env.SMTP_USER || '(unset)',
+        from: process.env.SMTP_FROM_EMAIL || '(unset)',
+        passIsSet: !!process.env.SMTP_PASS,
+        passLength: process.env.SMTP_PASS ? process.env.SMTP_PASS.length : 0,
+    };
+
+    const transporter = nodemailer.createTransport({
+        host: process.env.SMTP_HOST || 'smtp.gmail.com',
+        port: parseInt(process.env.SMTP_PORT || '587'),
+        secure: process.env.SMTP_SECURE === 'true',
+        auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS },
+        tls: { rejectUnauthorized: false },
+        connectionTimeout: 10000,
+        greetingTimeout: 10000,
+        socketTimeout: 15000,
+    });
+
+    const result = { config };
+
+    try {
+        await transporter.verify();
+        result.verify = 'OK (connect + auth succeeded)';
+    } catch (e) {
+        result.verify = 'FAILED';
+        result.verifyError = { code: e.code, command: e.command, response: e.response, message: e.message };
+        return res.json(result); // no point attempting a send if auth failed
+    }
+
+    const to = req.query.to || process.env.SMTP_USER;
+    try {
+        const info = await transporter.sendMail({
+            from: `"M2C SMTP Test" <${process.env.SMTP_FROM_EMAIL || process.env.SMTP_USER}>`,
+            to,
+            subject: 'M2C SMTP diagnostic test',
+            text: 'If you received this, the SMTP configuration works.',
+        });
+        result.send = `OK — accepted for ${to}`;
+        result.messageId = info.messageId;
+    } catch (e) {
+        result.send = 'FAILED';
+        result.sendError = { code: e.code, command: e.command, response: e.response, message: e.message };
+    }
+
+    res.json(result);
+};
+
 module.exports = {
     sendEnquiryOtp,
     verifyEnquiryOtp,
+    smtpDebug,
     getValidVerifiedOtp,
     consumeOtp,
     submitEnquiry,
